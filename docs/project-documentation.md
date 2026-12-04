@@ -826,8 +826,8 @@ Los roles iniciales serán:
 Cada producto deberá contar con el identificador definido por el negocio
 como único.
 
-No podrán existir dos productos activos con el mismo identificador
-cuando este deba ser único.
+No podrán existir dos productos con el mismo identificador cuando este
+deba ser único, estén activos o inactivos.
 
 ---
 
@@ -1921,7 +1921,7 @@ PostgreSQL está pendiente. Cada vista cuenta con una leyenda en
 | Desarrollo y build frontend | Vite                                                               | 8.3.8 (lockfile)                                                                 |
 | Componentes visuales        | Ant Design                                                         | 6.7.0                                                                            |
 | API                         | OpenAPI                                                            | `Microsoft.AspNetCore.OpenApi` 10.0.12                                         |
-| Pruebas frontend            | Node.js test runner                                                | Script configurado; cobertura pendiente                                          |
+| Pruebas frontend            | Node.js test runner                                                | `pnpm test` en `Frontend build` (ADR-020); sin cobertura de componentes          |
 | Pruebas backend             | —                                                                 | Proyecto de pruebas pendiente                                                    |
 
 ### 10.1 Justificación de las tecnologías
@@ -1945,7 +1945,7 @@ La API utilizará un JWT de acceso de corta duración y un refresh token de larg
 
 El refresh token será opaco, aleatorio y validado mediante comparación con un hash persistido en el servidor. Cada sesión tendrá una duración absoluta de 12 horas desde el inicio de sesión; la rotación no extenderá ese límite y en la versión inicial no habrá expiración por inactividad. La cookie tendrá una expiración alineada con el límite de la sesión. El refresh token se rotará en cada renovación exitosa del access token y el anterior se invalidará. La operación será atómica para que solo una de varias renovaciones simultáneas con el mismo token tenga éxito.
 
-El cliente agrupará las renovaciones concurrentes dentro de cada pestaña; no habrá coordinación entre pestañas. Si dos pestañas renuevan simultáneamente, una solicitud puede rechazarse; ese rechazo no borrará la cookie ni cerrará la sesión. Después de que el navegador reciba la cookie nueva de la renovación exitosa, la pestaña perdedora podrá reintentar la renovación; si la solicitud protegida que la originó también falló, deberá reintentarse. Si el servidor completa una rotación pero se pierde la respuesta con la cookie nueva, el token anterior será rechazado y el usuario tendrá que iniciar sesión nuevamente. La recuperación de esa respuesta perdida queda fuera del alcance inicial.
+El cliente agrupará las renovaciones concurrentes dentro de cada pestaña; las renovaciones no se coordinarán entre pestañas. El cierre de sesión se avisará a las demás pestañas del mismo navegador con `BroadcastChannel`. Si dos pestañas renuevan simultáneamente, una solicitud puede rechazarse; ese rechazo no borrará la cookie ni cerrará la sesión. Después de que el navegador reciba la cookie nueva de la renovación exitosa, la pestaña perdedora podrá reintentar la renovación; si la solicitud protegida que la originó también falló, deberá reintentarse. Si el servidor completa una rotación pero se pierde la respuesta con la cookie nueva, el token anterior será rechazado y el usuario tendrá que iniciar sesión nuevamente. La recuperación de esa respuesta perdida queda fuera del alcance inicial.
 
 La agrupación de tokens en familias y la detección/revocación coordinada por reutilización de un token antiguo quedan para una funcionalidad futura. El inicio de sesión crea una sesión; el cierre de sesión revoca el refresh token vigente de esa sesión.
 
@@ -2049,13 +2049,14 @@ una correspondencia específica para una excepción conocida.
 
 ## 14. Testing
 
-**Estado:** `Inventory.System.Tests` separa `Unit/` e `Integration/`. Hay unitarias de `AuthService` y pruebas de integración de autenticación (rotación, doble renovación, cierre de sesión, usuarios desactivados, sesión vencida, rechazos de login, CSRF y límites de peticiones). La respuesta `500` se comprueba a mano. Faltan las de los demás módulos y la ejecución de los casos funcionales. Esta sección describe lo que deben cubrir. Cada módulo agrega sus pruebas cuando se implementa.
+**Estado:** `Inventory.System.Tests` separa `Unit/` e `Integration/`. Hay unitarias de `AuthService` y de productos (entidad `Product`, `ProductService`, contratos de la API y escape de búsquedas), pruebas de integración de autenticación (rotación, doble renovación, cierre de sesión, usuarios desactivados, sesión vencida, rechazos de login, CSRF y límites de peticiones) y de productos (registro, edición, consulta, cambio de estado, validación, conflicto de código, `401`, `403` y `404`). La respuesta `500` se comprueba a mano. Faltan las de los demás módulos y la ejecución de los casos funcionales. Esta sección describe lo que deben cubrir. Cada módulo agrega sus pruebas cuando se implementa.
 
 ### Unit Tests
 
 Casos de uso y reglas de negocio con repositorios de prueba:
 
 - Autenticación: inicio de sesión (éxito, credenciales incorrectas, usuario desactivado), renovación (éxito, token rechazado) y cierre de sesión.
+- Productos: reglas de la entidad (nombre y código obligatorios y con longitud máxima, precio entre 0 y el límite de la columna con dos decimales); el servicio traduce producto inexistente y código repetido a sus errores; los contratos rechazan precio o estado faltantes.
 - Ventas: subtotales, total y cambio (RN-006).
 - Caja: monto inicial de $0.00, vacío o negativo (RF-024), y cálculo del arqueo (RN-008).
 - Inventario: cantidades inválidas, motivo obligatorio del ajuste y existencias no negativas (RN-003).
@@ -2067,6 +2068,7 @@ A través de la API y contra PostgreSQL migrado con Flyway. Deben ser repetibles
 - Autenticación: `user_sessions` guarda solo hashes; la renovación rota el token y el anterior se rechaza, igual que los vencidos, revocados o de usuarios desactivados; de dos renovaciones simultáneas solo una tiene éxito; el cierre revoca solo la sesión actual.
 - Seguridad: validación CSRF de la renovación, `429` al superar los límites y `500` sin información interna (RNF-009).
 - Control de acceso: `401` sin un token válido y `403` sin permiso (RNF-002), a partir del primer endpoint protegido.
+- Productos: el registro deja las existencias en 0; la edición y el cambio de estado no alteran las existencias; el código de barras repetido responde `409` al registrar y al editar (RN-002); datos inválidos responden `400`; el vendedor consulta pero recibe `403` al registrar, editar o cambiar estado; la consulta busca por nombre o código, filtra por estado, ordena y pagina.
 - Ventas e inventario: descuento de existencias, existencias insuficientes, operaciones concurrentes y atomicidad de la venta con sus movimientos (RNF-004 y RNF-005).
 - Caja: bloqueo de ventas sin turno abierto y un solo cierre por turno.
 
@@ -2186,6 +2188,19 @@ Las decisiones y su estado se documentan en [docs/adr/](adr/):
 | [ADR-006](adr/ADR-006-cors-y-origen-unico.md)                     | Sin CORS en producción de mismo origen; allowlist local en desarrollo               | Accepted |
 | [ADR-007](adr/ADR-007-samesite-strict.md)                         | Cookie de refresh con `SameSite=Strict`                                            | Accepted |
 | [ADR-008](adr/ADR-008-proteccion-csrf-refresh.md)                 | Protección CSRF del endpoint de renovación                                         | Accepted |
+| [ADR-009](adr/ADR-009-hash-de-contrasenas-bcrypt.md) | Hash de contraseñas con BCrypt | Accepted |
+| [ADR-010](adr/ADR-010-sesion-en-el-frontend.md) | Access token en memoria y recuperación de la sesión | Accepted |
+| [ADR-011](adr/ADR-011-cliente-http-rutas-y-sesion-frontend.md) | `fetch`, `react-router` y Context en el frontend | Accepted |
+| [ADR-012](adr/ADR-012-pruebas-automatizadas-y-ci.md) | Pruebas unitarias e integración y su ejecución en CI | Accepted |
+| [ADR-013](adr/ADR-013-configuracion-local-y-secretos.md) | Archivos `appsettings` sin versionar, con ejemplos | Accepted |
+| [ADR-014](adr/ADR-014-paginacion-busqueda-y-orden-en-la-base.md) | Paginación, búsqueda y orden en funciones SQL; orden con enums | Accepted |
+| [ADR-015](adr/ADR-015-unicidad-con-restricciones-de-la-base.md) | Unicidad detectada por `UNIQUE` y traducida a `409` en el repositorio | Accepted |
+| [ADR-016](adr/ADR-016-cambio-de-estado-con-valor-explicito.md) | Activar y desactivar con el valor final, no invirtiendo el estado | Accepted |
+| [ADR-017](adr/ADR-017-entidades-con-invariantes-y-contratos.md) | Entidades que protegen sus reglas y contratos que comparten sus límites | Accepted |
+| [ADR-018](adr/ADR-018-llamadas-a-la-api-y-plantilla-de-listas.md) | `apiRequest` con `ApiError` y componentes genéricos para las vistas de listas | Accepted |
+| [ADR-019](adr/ADR-019-app-instalable-y-lectura-con-camara.md) | App instalable solo con manifest y lectura de códigos con ZXing | Accepted |
+| [ADR-020](adr/ADR-020-pruebas-del-frontend-en-ci.md) | Pruebas del frontend con el runner de Node, ejecutadas en CI | Accepted |
+| [ADR-021](adr/ADR-021-enums-por-nombre-en-json.md) | Enums por nombre en el JSON de la API | Accepted |
 
 ---
 
