@@ -644,18 +644,18 @@ caja y el arqueo de efectivo se especifican en RF-023.
 
 **Descripción:**
 
-El sistema deberá permitir que el administrador cierre un turno de caja
-abierto, registrando el efectivo físico contado al cierre.
+El sistema deberá permitir que los usuarios con rol Administrador o Encargado
+cierren un turno de caja abierto y registren el efectivo físico contado.
 
 **Actor:**
 
-Usuario administrador.
+Administrador o Encargado.
 
 **Criterios de aceptación:**
 
-- El administrador deberá seleccionar el turno abierto que se cierra. El
+- El usuario deberá seleccionar el turno abierto que se cierra. El
   sistema deberá recuperar el fondo inicial registrado en la apertura.
-- El administrador deberá registrar el efectivo físico contado al cierre.
+- El usuario deberá registrar el efectivo físico contado al cierre.
 - El sistema deberá calcular el efectivo esperado como el fondo inicial
   más el total de las ventas en efectivo asociadas al turno. Si el turno
   no tuvo ventas, ese total será de $0.00.
@@ -814,8 +814,8 @@ negocio.
 
 Los roles iniciales serán:
 
-- Administrador (`role = 1`).
-- Encargado (`role = 2`).
+- Administrador (`role = 0`).
+- Encargado (`role = 1`).
 
 ---
 
@@ -870,7 +870,7 @@ En el alcance inicial, todas las ventas se pagarán en efectivo. El método
 de pago se representará con un código numérico pequeño para permitir
 incorporar otros métodos posteriormente.
 
-El código inicial será `payment_method = 1` para efectivo. La base de datos
+El código inicial será `payment_method = 0` para efectivo. La base de datos
 restringirá el campo a este valor hasta habilitar otros métodos.
 
 El cambio será:
@@ -1206,7 +1206,7 @@ Configurar la generación automática y periódica de un reporte.
 ### CU-006 — Registrar cierre de caja
 
 **Actor:**
-Administrador.
+Administrador o Encargado.
 
 **Objetivo:**
 Registrar el efectivo contado al cierre de un turno y conocer si la
@@ -1221,19 +1221,19 @@ caja quedó cuadrada, con faltante o con sobrante.
 
 **Precondiciones:**
 
-- El administrador debe estar autenticado y autorizado para cerrar caja.
+- El usuario debe estar autenticado y tener el rol Administrador o Encargado.
 - Debe existir un turno abierto. Puede cerrarse sin ventas registradas.
 
 **Flujo principal:**
 
-1. El administrador selecciona el turno abierto que va a cerrar.
+1. El usuario selecciona el turno abierto que va a cerrar.
 2. El sistema muestra el monto inicial registrado al abrir el turno y el total de sus ventas en efectivo.
-3. El administrador cuenta el efectivo físico disponible.
-4. El administrador registra el efectivo contado.
+3. El usuario cuenta el efectivo físico disponible.
+4. El usuario registra el efectivo contado.
 5. El sistema calcula el efectivo esperado como monto inicial más el total vendido en efectivo en ese turno.
 6. El sistema calcula la diferencia entre el efectivo contado y el esperado.
 7. El sistema muestra si la caja quedó cuadrada, con faltante o con sobrante.
-8. El administrador confirma el cierre.
+8. El usuario confirma el cierre.
 9. El sistema registra el cierre con el usuario responsable y la fecha y hora. El turno pasa a cerrado.
 
 **Flujo alternativo — Turno ya cerrado:**
@@ -1333,7 +1333,7 @@ negativo, el sistema solicita corregirlo y no abre el turno.
 **Propiedades principales:**
 
 - Productos vendidos (`SaleItem`).
-- Turno de caja asociado (`CashShift`).
+- Identificador obligatorio del turno de caja (`cashShiftId`).
 - Método de pago (inicialmente, efectivo).
 - Total.
 - Importe recibido.
@@ -1371,7 +1371,8 @@ asocian las ventas.
 y fecha y hora de apertura.
 
 **Reglas:** El monto inicial es obligatorio y no puede ser negativo.
-El turno está abierto hasta que se registra su cierre.
+El turno está abierto hasta que se registra su cierre. Puede reunir cero o
+más ventas y conserva su vínculo con ellas después del cierre.
 
 #### CashClosing
 
@@ -1385,7 +1386,6 @@ El turno está abierto hasta que se registra su cierre.
 - Efectivo contado físicamente.
 - Usuario responsable del cierre.
 - Fecha y hora del cierre.
-- Fecha de creación (`created_at`).
 
 **Valores derivados:**
 
@@ -1440,9 +1440,18 @@ El turno está abierto hasta que se registra su cierre.
 - Fecha de creación (`created_at`).
 - Motivo, cuando corresponda.
 
+**Tipos de movimiento:**
+
+| Código | Tipo | Origen |
+| --- | --- | --- |
+| `0` | Entrada | RF-012 — Registrar entrada de inventario. |
+| `1` | Ajuste | RF-013 — Ajustar existencias. |
+| `2` | Venta | RF-017 — Registrar venta. |
+
 **Reglas:**
 
 - Un movimiento debe representar un cambio válido en las existencias.
+- El tipo debe ser uno de los códigos definidos.
 - Las existencias posteriores no pueden ser inferiores a cero.
 - Un movimiento registrado no debe modificarse ni eliminarse.
 - Los movimientos originados por ajustes deben conservar el motivo del ajuste.
@@ -1459,6 +1468,7 @@ El turno está abierto hasta que se registra su cierre.
 classDiagram
     class Sale {
         <<Aggregate Root>>
+        Guid cashShiftId
         decimal total
         decimal amountReceived
         decimal changeGiven
@@ -1482,6 +1492,7 @@ classDiagram
 
     class CashShift {
         <<Entity>>
+        Guid id
         decimal openingBalance
         DateTime openedAt
     }
@@ -1490,7 +1501,6 @@ classDiagram
         <<Entity>>
         decimal countedCash
         DateTime closedAt
-        DateTime createdAt
         CalculateExpectedCash()
         CalculateDifference()
     }
@@ -1536,7 +1546,7 @@ classDiagram
 
     User --> Sale : realiza
     User --> CashShift : abre
-    Sale --> CashShift : pertenece a
+    Sale "0..*" --> "1" CashShift : pertenece a
     Sale *-- SaleItem : contiene
     SaleItem --> Product : corresponde a
     Sale --> StockMovement : genera
@@ -1557,7 +1567,7 @@ classDiagram
 | `users`            | Almacena la identidad, credenciales, rol y estado activo de los usuarios. |
 | `user_sessions`    | Almacena las sesiones de cada usuario, con el hash del refresh token vigente, su vencimiento y revocación. Permite sesiones simultáneas independientes. |
 | `products`         | Almacena los productos registrados, su precio actual, existencias y estado.                                                                               |
-| `sales`            | Almacena las ventas realizadas, incluyendo el folio, método de pago, total, importe recibido, cambio, fecha y usuario responsable. El diseño prevé vincular cada nueva venta a su turno de caja. |
+| `sales`            | Almacena las ventas realizadas. El diseño incluye `cash_shift_id` para identificar el turno de cada venta, además del folio, método de pago, total, importe recibido, cambio, fecha y usuario responsable. |
 | `sale_items`       | Almacena las líneas de cada venta con un identificador UUID, el producto, la cantidad y el precio unitario aplicado en el campo `price`. |
 | `stock_movements`  | Almacena el historial de cambios en las existencias de los productos, incluyendo entradas, salidas por venta y ajustes de inventario.                     |
 | `cash_shifts`      | Almacena el monto inicial, el usuario responsable y la fecha y hora de apertura. |
@@ -1566,11 +1576,9 @@ classDiagram
 
 ### 8.2 Diagrama ER
 
-`users`, `products`, `sales` y `sale_items` reflejan las migraciones existentes,
-excepto `sales.cash_shift_id`, que forma parte del diseño previsto. La existencia
-de una migración no implica que ya esté aplicada en cada ambiente. Las demás
-tablas todavía requieren sus migraciones. Los campos que referencian usuarios o
-productos usarán `int`, compatible con sus claves `serial`.
+El diagrama refleja el esquema que construyen las migraciones de
+`Inventory.System.Database/migrations`. Los campos que referencian usuarios o
+productos usan `int`, compatible con sus claves `serial`.
 
 Cada línea de `sale_items` tiene una clave primaria `id` de tipo UUID y
 referencias a `sales` y `products`. La migración exige `quantity > 0` y
@@ -1578,8 +1586,7 @@ referencias a `sales` y `products`. La migración exige `quantity > 0` y
 subtotal de la línea puede calcularse como `quantity * price` y no se almacena
 en esta tabla. La migración permite varias líneas con el mismo producto dentro
 de una venta; no define una restricción única sobre `sale_id` y `product_id`.
-Las fechas `created_at` y `updated_at` se inicializan al insertar, pero
-`updated_at` no se actualiza automáticamente. El UUID identifica la fila en
+La fecha `created_at` se inicializa al insertar. El UUID identifica la fila en
 persistencia y no obliga a cambiar por sí solo el tratamiento de `SaleItem`
 como objeto de valor en el modelo de dominio.
 
@@ -1591,7 +1598,6 @@ erDiagram
         int id PK
         varchar username UK
         varchar name
-        varchar middle_name
         varchar last_name
         smallint role
         varchar email UK
@@ -1641,7 +1647,6 @@ erDiagram
         int quantity
         decimal price
         timestamptz created_at
-        timestamptz updated_at
     }
 
     STOCK_MOVEMENTS {
@@ -1649,7 +1654,7 @@ erDiagram
         int product_id FK
         int user_id FK
         uuid sale_id FK
-        varchar movement_type
+        smallint movement_type
         int previous_stock
         int new_stock
         varchar reason
@@ -1669,7 +1674,6 @@ erDiagram
         decimal counted_cash
         int user_id FK
         timestamptz closed_at
-        timestamptz created_at
     }
 
     REPORT_SCHEDULES {
@@ -1696,7 +1700,7 @@ erDiagram
 
     SALES ||--|{ SALE_ITEMS : contiene
     SALES o|--|{ STOCK_MOVEMENTS : genera
-    CASH_SHIFTS ||--o{ SALES : agrupa
+    CASH_SHIFTS ||..o{ SALES : agrupa
     CASH_SHIFTS ||--o| CASH_CLOSINGS : registra
 ```
 
@@ -1705,9 +1709,14 @@ erDiagram
 #### Turnos de caja
 
 En el esquema previsto, el monto inicial será obligatorio y tendrá una
-restricción que permita cero y rechace montos negativos. Toda venta nueva
-requerirá un turno abierto. La fecha de apertura y la del cierre delimitan
-el turno, y las ventas se identifican por su vínculo con este.
+restricción que permita cero y rechace montos negativos. La relación es de uno
+a muchos. Un turno puede tener cero o más ventas y cada venta pertenece a un
+solo turno mediante la clave foránea `sales.cash_shift_id → cash_shifts.id`.
+La columna es UUID y obligatoria.
+
+Al confirmar una venta, el sistema valida que su turno siga abierto. El corte
+y el cierre consultan las ventas por `cash_shift_id`; para calcular el efectivo
+esperado, suman las ventas en efectivo de ese turno al monto inicial.
 
 #### Sesiones de usuario
 
@@ -1742,10 +1751,24 @@ programaciones con `is_active = true` podrán ejecutarse automáticamente.
 Esta tabla guardará la configuración; no representa el historial de ejecuciones
 ni el contenido de los reportes generados.
 
+#### Códigos numéricos
+
+Los valores enumerados se guardan como `smallint` y una restricción `CHECK`
+limita cada columna a los códigos definidos. Los códigos empiezan en `0` y los
+enums del backend deben usar los mismos valores. Agregar un valor requiere una migración
+que actualice la restricción.
+
+| Columna | Códigos | Restricción |
+| --- | --- | --- |
+| `users.role` | `0` Administrador, `1` Encargado | `ck_users_role_valid` |
+| `sales.payment_method` | `0` Efectivo | `ck_sales_payment_method_valid` |
+| `stock_movements.movement_type` | `0` Entrada, `1` Ajuste, `2` Venta | `ck_stock_movements_movement_type_valid` |
+
 #### Marcas de tiempo y estado
 
-Las entidades persistentes tendrán `created_at` para registrar cuándo se
-creó el registro. Las entidades que puedan editarse tendrán también
+Las entidades persistentes usan `created_at` para registrar cuándo se creó
+el registro. La apertura de caja se registra con `opened_at` y el cierre con
+`closed_at`. Las entidades que puedan editarse tendrán también
 `updated_at`, que se actualizará en cada modificación. Ambas marcas se
 almacenarán en UTC. Las fechas propias de una operación, como la fecha de
 la venta (`created_at`) o el cierre (`closed_at`), describen cuándo ocurrió
@@ -1761,6 +1784,7 @@ periodo local, convertirá la hora local a UTC en la aplicación.
 
 `is_active` se utilizará solo en entidades que puedan desactivarse sin
 borrar su historial, como usuarios, productos y programaciones de reportes.
+En las tres tablas es obligatorio y toma `true` por defecto.
 Ventas, detalles de venta, movimientos de inventario y cierres de caja son
 registros históricos y no tendrán `is_active` ni `updated_at`.
 
@@ -1777,7 +1801,18 @@ Las operaciones que modifican las existencias deben evitar que operaciones concu
 
 #### Índices
 
-Los índices serán definidos de acuerdo con el performance de consultas y filtros utilizados por el sistema.
+Además de los índices que PostgreSQL crea para las claves primarias y las
+restricciones `UNIQUE`, el esquema define índices para las consultas previstas:
+
+| Índice | Columna | Consulta que respalda |
+| --- | --- | --- |
+| `ix_sales_cash_shift_id` | `sales.cash_shift_id` | Corte y cierre de caja: ventas del turno. |
+| `ix_sales_created_at` | `sales.created_at` | Historial y reportes de ventas por periodo. |
+| `ix_sale_items_sale_id` | `sale_items.sale_id` | Detalle de venta: partidas de la venta. |
+| `ix_stock_movements_product_id` | `stock_movements.product_id` | Historial de movimientos de un producto. |
+
+Las demás claves foráneas no tienen índice. Se agregarán índices nuevos cuando
+una consulta o filtro del sistema lo requiera.
 
 ---
 
@@ -2014,17 +2049,60 @@ una correspondencia específica para una excepción conocida.
 
 ## 14. Testing
 
+**Estado:** `Inventory.System.Tests` separa `Unit/` e `Integration/`. Hay unitarias de `AuthService` y pruebas de integración de autenticación (rotación, doble renovación, cierre de sesión, usuarios desactivados, sesión vencida, rechazos de login, CSRF y límites de peticiones). La respuesta `500` se comprueba a mano. Faltan las de los demás módulos y la ejecución de los casos funcionales. Esta sección describe lo que deben cubrir. Cada módulo agrega sus pruebas cuando se implementa.
+
 ### Unit Tests
 
-- \[Qué se probará\]
+Casos de uso y reglas de negocio con repositorios de prueba:
+
+- Autenticación: inicio de sesión (éxito, credenciales incorrectas, usuario desactivado), renovación (éxito, token rechazado) y cierre de sesión.
+- Ventas: subtotales, total y cambio (RN-006).
+- Caja: monto inicial de $0.00, vacío o negativo (RF-024), y cálculo del arqueo (RN-008).
+- Inventario: cantidades inválidas, motivo obligatorio del ajuste y existencias no negativas (RN-003).
 
 ### Integration Tests
 
-- \[Qué se probará\]
+A través de la API y contra PostgreSQL migrado con Flyway. Deben ser repetibles y sin cambios manuales al entorno (RNF-008).
+
+- Autenticación: `user_sessions` guarda solo hashes; la renovación rota el token y el anterior se rechaza, igual que los vencidos, revocados o de usuarios desactivados; de dos renovaciones simultáneas solo una tiene éxito; el cierre revoca solo la sesión actual.
+- Seguridad: validación CSRF de la renovación, `429` al superar los límites y `500` sin información interna (RNF-009).
+- Control de acceso: `401` sin un token válido y `403` sin permiso (RNF-002), a partir del primer endpoint protegido.
+- Ventas e inventario: descuento de existencias, existencias insuficientes, operaciones concurrentes y atomicidad de la venta con sus movimientos (RNF-004 y RNF-005).
+- Caja: bloqueo de ventas sin turno abierto y un solo cierre por turno.
 
 ### End-to-End Tests
 
-- \[Qué se probará\]
+Pruebas funcionales manuales de los casos de uso CU-001 a CU-007. No sustituyen a las pruebas automatizadas. El rendimiento (RNF-007) y el respaldo (RNF-006) requieren un plan aparte.
+
+**Preparación:** ambiente con versión identificable y base de datos aislada; un Administrador, un Encargado activo, un usuario desactivado y credenciales inválidas; productos activos y desactivados con existencias y precios conocidos.
+
+**Registro:** por cada caso anotar resultado real, estado (Aprobado o Fallido), fecha, responsable, incidencia y evidencia. Se aprueba solo si coincide por completo con el resultado esperado.
+
+| ID | Caso de uso | Escenario y datos | Resultado esperado |
+| --- | --- | --- | --- |
+| CP-001 | CU-001 | Usuario activo ingresa usuario y contraseña correctos. | Inicia sesión y accede a las funciones de su rol. |
+| CP-002 | CU-001 A1 | Usuario válido con contraseña incorrecta, o usuario inexistente. | Se rechaza sin indicar cuál dato es incorrecto y no queda autenticado. |
+| CP-003 | CU-001 A2 | Usuario desactivado con credenciales correctas. | Se rechaza con la misma respuesta que CP-002 y no queda autenticado. |
+| CP-004 | CU-002 | Usuario autorizado registra una entrada positiva (por ejemplo, 10) en un producto activo. | Aumentan las existencias; se registran valores anterior y posterior, usuario, fecha y hora. |
+| CP-005 | CU-002 A1 | Entrada con cantidad cero o negativa. | Se informa que no es válida; no se registra ni cambian las existencias. |
+| CP-006 | CU-002 A2 | Entrada para un producto inexistente o desactivado. | Se impide el registro y no cambian las existencias. |
+| CP-007 | CU-003 | Administrador captura la cantidad real y el motivo del ajuste. | Calcula la diferencia, actualiza existencias y registra valores anterior y posterior, motivo, usuario, fecha y hora, sin alterar el historial previo. |
+| CP-008 | CU-003 A1 | Ajuste con una cantidad negativa. | Se rechaza y las existencias no cambian. |
+| CP-009 | CU-003 A2 | Ajuste sin motivo. | Se solicita el motivo y no se realiza el ajuste. |
+| CP-010 | CU-004 | Con turno abierto, venta de dos o más productos con existencias suficientes e importe recibido igual o mayor que el total. | Registra la venta en el turno con precios, total, importe recibido, cambio, usuario, fecha y hora; descuenta existencias y registra los movimientos. |
+| CP-011 | CU-004 A1 | Con turno abierto, al menos un producto supera sus existencias. | Se informa; no se registra la venta ni hay cambios parciales de inventario. |
+| CP-012 | CU-004 A2 y A3 | Con turno abierto, producto desactivado, cantidad cero o negativa, o importe recibido menor que el total. | Se informa el problema; no se registra la venta ni cambian las existencias. |
+| CP-017 | CU-004 A4 | Venta sin turno abierto, o el turno se cierra antes de confirmarla. | Se bloquea, se indica que se requiere un turno abierto y no cambian las existencias. |
+| CP-013 | CU-005 | Administrador crea una programación con tipo, parámetros y periodicidad válidos. | Queda activa y el reporte se genera al cumplirse la periodicidad. |
+| CP-014 | CU-005 A1 | Configuración inválida o incompleta. | Se indican los datos por corregir y no se registra. |
+| CP-015 | CU-005 A2 | Modificar una programación existente con datos válidos. | Se validan y guardan los cambios. |
+| CP-016 | CU-005 A3 | Desactivar una programación existente. | Deja de generar el reporte automáticamente. |
+| CP-018 | CU-006 | Cerrar un turno abierto capturando efectivo igual, menor y mayor que el esperado (un turno por caso). | Muestra caja cuadrada, faltante o sobrante; registra usuario, fecha y hora y cierra el turno. |
+| CP-019 | CU-006 alternativo | Intentar cerrar un turno ya cerrado. | Se informa y no se registra otro cierre. |
+| CP-020 | CU-007 | Abrir turno con un monto válido, incluido $0.00. | Queda abierto con monto inicial, usuario, fecha y hora. |
+| CP-021 | CU-007 alternativo | Abrir turno con monto vacío, no numérico o negativo. | Se solicita corregirlo y no se abre el turno. |
+
+**Criterios de cierre:** todos los casos ejecutados con resultado y evidencia; ningún defecto abierto que impida un flujo principal; los defectos de flujos alternativos registrados con su decisión.
 
 ---
 
@@ -2048,6 +2126,10 @@ una correspondencia específica para una excepción conocida.
 
 ## 16. CI/CD
 
+### Backend
+
+El workflow [Backend CI](../.github/workflows/backend-build.yml) se ejecuta en los pull requests a `develop` y `main` que cambian el backend o la base de datos. Compila la solución, levanta un PostgreSQL temporal, aplica las migraciones con el entorno `test` de Flyway y ejecuta `dotnet test`. No despliega nada.
+
 ### Base de datos
 
 El workflow [Database CI](../.github/workflows/database-ci.yml) usa GitHub Actions y Flyway Community 13.12.1 para probar y desplegar los cambios de PostgreSQL. La configuración se encuentra en [flyway.toml](../Inventory.System.Database/flyway.toml), y el comando se ejecuta mediante `Inventory.System.Database/tools/flyway.sh`.
@@ -2056,13 +2138,12 @@ El workflow [Database CI](../.github/workflows/database-ci.yml) usa GitHub Actio
 
 #### Activación
 
-- Los `push` y los pull requests activan el workflow si cambian archivos de `migrations/`, `functions/`, `flyway.toml`, `tools/flyway.sh` o del propio workflow.
+- Los pull requests y los `push` a `main` activan el workflow si cambian archivos de `migrations/`, `functions/`, `flyway.toml`, `tools/flyway.sh` o del propio workflow.
 - `workflow_dispatch` permite iniciarlo manualmente para la rama seleccionada, sin depender del filtro de rutas.
-- Un push a una rama con un pull request abierto puede generar ejecuciones tanto por el push como por el pull request.
 
 #### Pruebas en PostgreSQL temporal
 
-Para pull requests y ejecuciones de ramas distintas de `main`, el job `migrations` inicia un contenedor PostgreSQL 18 en el runner de GitHub. Después de esperar a que el servicio esté disponible, instala Flyway y ejecuta:
+En todas las ejecuciones, el job `migrations` inicia un contenedor PostgreSQL 18 en el runner de GitHub. Después de esperar a que el servicio esté disponible, instala Flyway y ejecuta:
 
 ```bash
 bash Inventory.System.Database/tools/flyway.sh migrate --environment ci
@@ -2073,7 +2154,7 @@ El entorno `ci` usa la base temporal `inventory_system` y credenciales destinada
 
 #### Despliegue a Neon
 
-Para un `push` a `main` que coincida con las rutas configuradas, el job `deploy` instala Flyway y ejecuta:
+Para un `push` a `main` que coincida con las rutas configuradas, y solo si `migrations` termina bien, el job `deploy` instala Flyway y ejecuta:
 
 ```bash
 bash Inventory.System.Database/tools/flyway.sh migrate --environment production
@@ -2081,7 +2162,7 @@ bash Inventory.System.Database/tools/flyway.sh migrate --environment production
 
 El entorno `production` obtiene la conexión desde los repository secrets `PROD_DATABASE_URL`, `PROD_DATABASE_USER` y `PROD_DATABASE_PASSWORD`. La URL debe usar el formato JDBC de PostgreSQL; las credenciales no se guardan en el repositorio. La ejecución manual sobre `main` también ejecuta el despliegue. El grupo de concurrencia `database-production` evita despliegues simultáneos.
 
-El despliegue en `main` no depende de que el job de prueba se ejecute en esa misma ejecución. Para exigir una prueba previa es necesario configurar la protección de `main` y las comprobaciones requeridas en GitHub, teniendo en cuenta el filtro de rutas del workflow.
+El despliegue depende del job `migrations` (`needs`), que aplica las migraciones sobre una base vacía: si falla, no se despliega. Esto no detecta problemas con los datos de producción ni ejecuta las pruebas del backend.
 
 #### Migraciones y funciones
 
@@ -2104,7 +2185,7 @@ Las decisiones y su estado se documentan en [docs/adr/](adr/):
 | [ADR-005](adr/ADR-005-despliegue-bajo-un-origen.md)               | Frontend y API bajo un origen con enrutamiento por rutas                             | Accepted |
 | [ADR-006](adr/ADR-006-cors-y-origen-unico.md)                     | Sin CORS en producción de mismo origen; allowlist local en desarrollo               | Accepted |
 | [ADR-007](adr/ADR-007-samesite-strict.md)                         | Cookie de refresh con `SameSite=Strict`                                            | Accepted |
-| [ADR-008](adr/ADR-008-proteccion-csrf-refresh.md)                 | Protección CSRF del endpoint de renovación                                         | Proposed |
+| [ADR-008](adr/ADR-008-proteccion-csrf-refresh.md)                 | Protección CSRF del endpoint de renovación                                         | Accepted |
 
 ---
 
