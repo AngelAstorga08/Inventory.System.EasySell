@@ -1,0 +1,26 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*",
+  "ConnectionStrings": {
+    "DefaultConnection": ""
+  },
+  "Auth": {
+    "AllowedOrigins": []
+  },
+  "Jwt": {
+    "Issuer": "Inventory.System.Api",
+    "Audience": "Inventory.System.Frontend",
+    "SigningKey": "",
+    "AccessTokenMinutes": 15
+  },
+  "Push": {
+    "Subject": "",
+    "PublicKey": "",
+    "PrivateKey": ""
+  }
+}
